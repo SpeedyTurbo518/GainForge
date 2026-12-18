@@ -13,8 +13,8 @@ android {
         applicationId = "com.gainforge.app" // same as phone app (required for Wearable Data Layer)
         minSdk = 30   // Wear OS 3+ (Galaxy Watch4 and newer)
         targetSdk = 36
-        versionCode = 2
-        versionName = "2.0"
+        versionCode = 3
+        versionName = "2.1"
     }
     buildTypes {
         release {
@@ -33,7 +33,7 @@ android {
 }
 
 dependencies {
-    val bom = platform("androidx.compose:compose-bom:2024.09.00")
+    val bom = platform("androidx.compose:compose-bom:2024.11.00")
     implementation(bom)
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.activity:activity-compose:1.9.2")

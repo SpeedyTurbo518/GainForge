@@ -11,20 +11,23 @@ Download the official APKs from the **[Releases](../../releases)** page:
 | `GainForge-phone.apk` | Android phone (Android 8.0+) |
 | `GainForge-watch.apk` | Galaxy Watch4 or newer (Wear OS 3+) |
 
-## What's inside (2.0)
+## What's inside (2.1)
 A dead-simple tracker for one fixed bodyweight program and meal plan. Edit `app/.../data/Plan.kt` to change it.
 
+**Look:** black and white with bright baby-blue → aqua accents and frosted-glass panels. The floating tab bar and rest bar use a real backdrop blur ([Haze](https://github.com/chrisbanes/haze)).
+
 **Phone: three tabs**
-- **Workout**: Monday = Day A, Tuesday = Day B (7:00–8:15 AM, Gold's Gym LaGrange). Other days are rest days, and you can start either day by hand. Tap an exercise to see its easier and harder versions. Log reps and added weight for each set. Ticking a set starts a 2-minute rest timer that vibrates when it's done. When every set hits the top of the range, the card shows **Go harder**.
+- **Workout**: Monday = Day A, Tuesday = Day B (7:00–8:15 AM, Gold's Gym LaGrange). Other days are rest days, and you can start either day by hand. Tap an exercise to see its easier and harder versions. Log reps and added weight for each set. Ticking a set starts a 2-minute rest timer that vibrates when it's done. When every set hits the top of the range, the card shows **Go harder**. A **checklist** at the top tracks each exercise; tap a circle to tick off a whole exercise, or tap a name to jump to it. Finishing the last set of Day A or Day B plays a **completion animation** (a ring closes, a check draws in).
   - Day A: pull-ups 4×5–8, push-ups 4×8–12, Bulgarian split squats 3×8–10/leg, inverted rows 3×8–12, hanging knee raises 3×10.
   - Day B: dips 4×6–10, chin-ups 3×6–10, box pistol squats 3×5–8/leg, pike push-ups 3×8–12, single-leg glute bridges 3×10/leg, L-sit hold 3 × max time (30 s counts as the top).
 - **Meals**: Shake 1, Shake 2, beef-pasta dinner and Shake 3, each with a checkbox, plus "Creatine taken". Calories and protein add up against ~2,780 cal / ~150 g.
 - **Shopping**: a weekly checklist grouped into Supplements, Dairy, Meat, Pantry and Produce.
 
-**Wear OS watch: three swipe pages, no scrolling lists**
-1. **Workout**: today's exercise, set number and target reps, with big − / + buttons and **✓ Log**. Logging a set jumps to the rest timer.
-2. **Rest**: a 2:00 countdown that vibrates when it's done.
-3. **Next meal**: the next shake, meal or creatine, with one big checkbox.
+**Wear OS watch: four swipe pages, no scrolling lists**
+1. **Workout**: today's exercise, set number and target reps, with big − / + buttons and **Log**. Logging a set jumps to the rest timer. The last set plays the completion animation with a success buzz.
+2. **Rest**: a 2:00 ring countdown that vibrates when it's done.
+3. **Checklist**: every exercise for the day on one screen; tap one to jump to it.
+4. **Next meal**: the next shake, meal or creatine, with one big check button.
 
 Everything is offline. The phone holds the data, and the watch syncs over Bluetooth. Taps made on the watch while the phone is away are queued and sent later.
 
@@ -63,6 +66,8 @@ The outputs are `app/build/outputs/apk/release/app-release.apk` and `wear/build/
 - `app/.../data/Plan.kt`: the workouts, meals, targets and shopping list
 - `app/.../data/Store.kt`: offline storage, set logging and the "Go harder" rule
 - `app/.../data/RestTimer.kt`: the 2-minute rest timer
+- `app/.../ui/Glass.kt`: colors, frosted-glass surfaces and controls
+- `app/.../ui/Complete.kt`: the day-complete animation
 - `app/.../ui/*`: the Workout, Meals and Shopping tabs
 - `app/.../wear/WatchSync.kt`: phone ↔ watch Data Layer sync
 - `wear/...`: Wear OS app

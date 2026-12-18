@@ -1,13 +1,14 @@
 package com.gainforge.app.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.*
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -24,66 +25,59 @@ fun MealsScreen() {
     val protein = eaten.sumOf { it.protein }
 
     LazyColumn(
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = BottomInset),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize().statusBarsPadding()
     ) {
         item {
-            Text("Meals", fontSize = 26.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(10.dp))
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp)) {
-                    Progress("Calories", kcal, Plan.KCAL_TARGET, "")
-                    Spacer(Modifier.height(12.dp))
-                    Progress("Protein", protein, Plan.PROTEIN_TARGET, " g")
+            LargeTitle("Meals", overline = "Today")
+            GlassCard {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    Gauge("Calories", kcal, Plan.KCAL_TARGET, "", Brush.sweepGradient(listOf(GF.Blue, Color(0xFF9EDCFF), GF.Blue)))
+                    Gauge("Protein", protein, Plan.PROTEIN_TARGET, " g", Brush.sweepGradient(listOf(GF.Aqua, Color(0xFF9DF2DD), GF.Aqua)))
                 }
             }
         }
         items(Plan.meals, key = { it.id }) { m ->
-            CheckCard(
-                checked = m.id in checked,
-                onToggle = { Store.setChecked(m.id, it, date) },
-                title = m.name,
-                subtitle = "≈ ${m.kcal} cal · ${m.protein} g protein",
-                detail = m.items.joinToString(" · ")
-            )
+            val on = m.id in checked
+            CheckRow(on, { Store.setChecked(m.id, !on, date) }, m.name, "≈ ${m.kcal} cal · ${m.protein} g protein", m.items.joinToString(" · "))
         }
         item {
-            CheckCard(
-                checked = Plan.CREATINE_ID in checked,
-                onToggle = { Store.setChecked(Plan.CREATINE_ID, it, date) },
-                title = "Creatine taken",
-                subtitle = "5 g",
-                detail = null
-            )
+            val on = Plan.CREATINE_ID in checked
+            CheckRow(on, { Store.setChecked(Plan.CREATINE_ID, !on, date) }, "Creatine taken", "5 g", null)
         }
     }
 }
 
 @Composable
-private fun Progress(label: String, value: Int, target: Int, unit: String) {
-    Row(verticalAlignment = Alignment.Bottom) {
-        Text(label, Modifier.weight(1f), fontSize = 16.sp)
-        Text("%,d".format(value), fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        Text(" / ~%,d$unit".format(target), color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun Gauge(label: String, value: Int, target: Int, unit: String, brush: Brush) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(128.dp), contentAlignment = Alignment.Center) {
+            Ring(value / target.toFloat(), Modifier.fillMaxSize(), stroke = 12.dp, brush = brush)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("%,d".format(value), color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                Text("of %,d$unit".format(target), color = GF.Gray, fontSize = 12.sp)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(label, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
     }
-    Spacer(Modifier.height(6.dp))
-    LinearProgressIndicator(progress = { (value / target.toFloat()).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(8.dp), trackColor = MaterialTheme.colorScheme.surfaceVariant, drawStopIndicator = {})
 }
 
 @Composable
-private fun CheckCard(checked: Boolean, onToggle: (Boolean) -> Unit, title: String, subtitle: String, detail: String?) {
-    Card(Modifier.fillMaxWidth().clickable { onToggle(!checked) }) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = checked, onCheckedChange = onToggle)
-            Spacer(Modifier.width(8.dp))
-            Column(Modifier.weight(1f)) {
-                Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (detail != null) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(detail, style = MaterialTheme.typography.bodySmall)
-                }
+private fun CheckRow(checked: Boolean, onToggle: () -> Unit, title: String, subtitle: String, detail: String?) {
+    Row(
+        Modifier.fillMaxWidth().bounceClick(onClick = onToggle).glass().padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        CheckCircle(checked, 30.dp)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = if (checked) GF.Gray else Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, color = GF.Gray, fontSize = 14.sp)
+            if (detail != null) {
+                Spacer(Modifier.height(6.dp))
+                Text(detail, color = Color.White.copy(alpha = if (checked) .4f else .75f), fontSize = 13.sp, lineHeight = 18.sp)
             }
         }
     }

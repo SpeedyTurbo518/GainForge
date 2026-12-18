@@ -10,7 +10,13 @@ import android.os.VibratorManager
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
@@ -19,15 +25,27 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
-import androidx.wear.compose.material.*
+import androidx.wear.compose.material.MaterialTheme
+import androidx.wear.compose.material.Text
 import com.google.android.gms.wearable.DataClient
 import com.google.android.gms.wearable.DataEvent
 import com.google.android.gms.wearable.DataEventBuffer
@@ -85,25 +103,69 @@ class MainActivity : ComponentActivity(), DataClient.OnDataChangedListener {
     fun sync() { lifecycleScope.launch { WatchStore.flush(this@MainActivity) } }
 }
 
-private val Blue = Color(0xFF0A84FF)
-private val Orange = Color(0xFFFF9F0A)
-private val Gray = Color(0xFFAAAAAA)
-private val Dark = Color(0xFF22252B)
+// ---------------- look ----------------
+
+private val Blue = Color(0xFF6CCBFF)
+private val Aqua = Color(0xFF4FE3C1)
+private val Gray = Color(0xFF8E8E93)
+private val Accent = Brush.linearGradient(listOf(Blue, Aqua))
+private val AccentSweep = Brush.sweepGradient(listOf(Blue, Aqua, Blue))
+
+private fun Modifier.glass(shape: androidx.compose.ui.graphics.Shape = CircleShape): Modifier = this
+    .clip(shape)
+    .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = .17f), Color.White.copy(alpha = .08f))))
+    .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = .28f), Color.White.copy(alpha = .05f))), shape)
+
+private fun Modifier.bounceClick(onClick: () -> Unit): Modifier = composed {
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    val s by animateFloatAsState(if (pressed) .9f else 1f, label = "press")
+    graphicsLayer { scaleX = s; scaleY = s }.clickable(src, null, onClick = onClick)
+}
+
+private fun DrawScope.drawCheck(progress: Float, color: Color, width: Float) {
+    val w = size.width; val h = size.height
+    val path = Path().apply { moveTo(w * .29f, h * .52f); lineTo(w * .44f, h * .66f); lineTo(w * .72f, h * .37f) }
+    val pm = PathMeasure().apply { setPath(path, false) }
+    val seg = Path()
+    pm.getSegment(0f, pm.length * progress, seg, true)
+    drawPath(seg, color, style = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round))
+}
+
+private fun DrawScope.ringArc(progress: Float, stroke: Float, brush: Brush = AccentSweep) {
+    val arc = Size(size.width - stroke, size.height - stroke)
+    val o = Offset(stroke / 2, stroke / 2)
+    drawArc(Color.White.copy(alpha = .12f), 0f, 360f, false, o, arc, style = Stroke(stroke))
+    if (progress > 0f) drawArc(brush, -90f, 360f * progress, false, o, arc, style = Stroke(stroke, cap = StrokeCap.Round))
+}
+
+@Composable
+private fun GradText(text: String, size: TextUnit, weight: FontWeight = FontWeight.SemiBold) {
+    Text(text, style = TextStyle(brush = Accent, fontSize = size, fontWeight = weight))
+}
+
+// ---------------- app ----------------
 
 private const val PAGE_WORKOUT = 0
 private const val PAGE_REST = 1
-private const val PAGE_MEAL = 2
+private const val PAGE_LIST = 2
+private const val PAGE_MEAL = 3
 
 @Composable
 fun WearApp(activity: MainActivity) {
     val ctx = LocalContext.current
-    val pager = rememberPagerState { 3 }
+    val pager = rememberPagerState { 4 }
     val scope = rememberCoroutineScope()
+    val p = WatchStore.current()
+
+    // which exercise the workout page shows: null = follow the next unfinished one
+    var manual by remember(p?.day, p?.date) { mutableStateOf<Int?>(null) }
+    var celebrate by remember { mutableStateOf<String?>(null) }
 
     // ---- rest timer ----
     var restEnd by remember { mutableLongStateOf(0L) }
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    val restSec = WatchStore.payload?.restSec ?: 120
+    val restSec = p?.restSec ?: 120
     LaunchedEffect(restEnd) {
         if (restEnd == 0L) return@LaunchedEffect
         activity.keepScreenOn(true)
@@ -111,7 +173,7 @@ fun WearApp(activity: MainActivity) {
             now = SystemClock.elapsedRealtime()
             if (now >= restEnd) {
                 restEnd = 0L
-                buzz(ctx)
+                buzz(ctx, longArrayOf(0, 500, 200, 500, 200, 700))
                 pager.animateScrollToPage(PAGE_WORKOUT)
                 break
             }
@@ -121,17 +183,26 @@ fun WearApp(activity: MainActivity) {
     }
     fun startRest() { now = SystemClock.elapsedRealtime(); restEnd = now + restSec * 1000L }
 
-    MaterialTheme(colors = Colors(primary = Blue, secondary = Orange, background = Color.Black, surface = Dark, onPrimary = Color.White, onSurface = Color.White)) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            val p = WatchStore.current()
+    MaterialTheme {
+        Box(
+            Modifier.fillMaxSize().background(Color.Black).drawBehind {
+                drawCircle(
+                    Brush.radialGradient(listOf(Blue.copy(alpha = .22f), Color.Transparent), center = Offset(size.width * .5f, 0f), radius = size.width * .8f),
+                    radius = size.width * .8f, center = Offset(size.width * .5f, 0f)
+                )
+            }
+        ) {
             if (p == null) {
                 Message("Open GainForge on your phone to sync")
             } else {
                 HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
                     when (page) {
-                        PAGE_WORKOUT -> WorkoutPage(p, onLogged = { finished ->
+                        PAGE_WORKOUT -> WorkoutPage(p, manual, { manual = it }, onLogged = { finished ->
                             activity.sync()
-                            if (!finished) {
+                            if (finished) {
+                                restEnd = 0L
+                                celebrate = Plan.title(p.day)
+                            } else {
                                 startRest()
                                 scope.launch { pager.animateScrollToPage(PAGE_REST) }
                             }
@@ -142,28 +213,40 @@ fun WearApp(activity: MainActivity) {
                             onStart = { startRest() },
                             onSkip = { restEnd = 0L; activity.keepScreenOn(false) }
                         )
+                        PAGE_LIST -> ChecklistPage(p) { i -> manual = i; scope.launch { pager.animateScrollToPage(PAGE_WORKOUT) } }
                         else -> MealPage(p) { WatchStore.check(it); activity.sync() }
                     }
                 }
                 Dots(pager, Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp))
             }
+            celebrate?.let { title ->
+                CompleteOverlay("$title complete") { celebrate = null }
+            }
         }
     }
+}
+
+private object Plan {
+    fun title(day: String?) = if (day == null) "Workout" else "Day $day"
 }
 
 // ---------------- Workout ----------------
 
 @Composable
-private fun WorkoutPage(p: WatchPayload, onLogged: (finishedWorkout: Boolean) -> Unit, onDay: (String) -> Unit) {
+private fun WorkoutPage(p: WatchPayload, manual: Int?, setManual: (Int?) -> Unit, onLogged: (finishedWorkout: Boolean) -> Unit, onDay: (String) -> Unit) {
     val day = p.day
     val list = day?.let { p.plans[it] }.orEmpty()
     if (day == null || list.isEmpty()) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Rest day", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(10.dp))
+            Text("REST DAY", color = Gray, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = .8.sp)
+            Text("Recover", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Chip(onClick = { onDay("A") }, label = { Text("Day A") })
-                Chip(onClick = { onDay("B") }, label = { Text("Day B") })
+                listOf("A", "B").forEach { k ->
+                    Box(Modifier.size(width = 72.dp, height = 40.dp).bounceClick { onDay(k) }.glass(), contentAlignment = Alignment.Center) {
+                        Text("Day $k", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
             }
         }
         return
@@ -172,46 +255,72 @@ private fun WorkoutPage(p: WatchPayload, onLogged: (finishedWorkout: Boolean) ->
     val firstOpen = list.indexOfFirst { ex -> ex.sets.any { !it.done } }
     if (firstOpen == -1) {
         val maxed = list.count { ex -> ex.sets.all { it.done && it.reps >= ex.high } }
-        Message(if (maxed > 0) "Workout done 💪\n$maxed × go harder" else "Workout done 💪")
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+            Canvas(Modifier.size(64.dp)) {
+                ringArc(1f, 5.dp.toPx())
+                inset(size.width * .2f) { drawCircle(Accent); drawCheck(1f, Color.Black, 3.dp.toPx()) }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text("Day $day complete", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            if (maxed > 0) GradText("$maxed ready to go harder", 12.sp)
+        }
         return
     }
 
-    // Auto-follows the next unfinished exercise; ‹ › lets you jump around.
-    var manual by remember(day) { mutableStateOf<Int?>(null) }
     val exIndex = (manual ?: firstOpen).coerceIn(0, list.lastIndex)
     val ex = list[exIndex]
     val setIndex = ex.sets.indexOfFirst { !it.done }
 
     Column(
-        Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 18.dp),
+        Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("Day $day · ${exIndex + 1}/${list.size}", fontSize = 11.sp, color = Gray)
-        Text(ex.name, fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text("DAY $day · ${exIndex + 1} OF ${list.size}", fontSize = 10.sp, color = Gray, fontWeight = FontWeight.SemiBold, letterSpacing = .6.sp)
+        Text(ex.name, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (setIndex == -1) {
             val maxed = ex.sets.all { it.reps >= ex.high }
-            Text(if (maxed) "Go harder 🔥" else "All sets done ✓", fontSize = 16.sp, color = if (maxed) Orange else Blue, modifier = Modifier.padding(vertical = 14.dp))
+            Spacer(Modifier.height(10.dp))
+            if (maxed) GradText("Go harder", 18.sp, FontWeight.Bold) else GradText("All sets done", 16.sp)
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SmallGlass("‹") { setManual((exIndex - 1).coerceAtLeast(0)) }
+                SmallGlass("›") { setManual((exIndex + 1).coerceAtMost(list.lastIndex)) }
+            }
         } else {
             Text("Set ${setIndex + 1} of ${ex.sets.size} · ${ex.target}", fontSize = 12.sp, color = Gray)
             val step = if (ex.unit == "sec") 5 else 1
             var reps by remember(ex.id, setIndex) { mutableIntStateOf(ex.sets[setIndex].reps) }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
-                Button(onClick = { reps = max(0, reps - step) }, Modifier.size(46.dp), colors = ButtonDefaults.secondaryButtonColors()) { Text("−", fontSize = 26.sp) }
-                Text("$reps", fontSize = 36.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.width(64.dp))
-                Button(onClick = { reps += step }, Modifier.size(46.dp), colors = ButtonDefaults.secondaryButtonColors()) { Text("+", fontSize = 26.sp) }
+                Box(Modifier.size(46.dp).bounceClick { reps = max(0, reps - step) }.glass(), contentAlignment = Alignment.Center) {
+                    Text("−", color = Color.White, fontSize = 26.sp)
+                }
+                Text("$reps", color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.width(66.dp))
+                Box(Modifier.size(46.dp).bounceClick { reps += step }.glass(), contentAlignment = Alignment.Center) {
+                    Text("+", color = Color.White, fontSize = 26.sp)
+                }
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                CompactButton(onClick = { manual = (exIndex - 1).coerceAtLeast(0) }, colors = ButtonDefaults.secondaryButtonColors()) { Text("‹") }
-                Button(onClick = {
-                    val lastOpenSet = list.sumOf { e -> e.sets.count { !it.done } } == 1
-                    WatchStore.logSet(day, exIndex, setIndex, reps)
-                    if (setIndex == ex.sets.lastIndex) manual = null // move on to the next exercise
-                    onLogged(lastOpenSet)
-                }, Modifier.size(width = 72.dp, height = 40.dp), shape = CircleShape) { Text("✓ Log", fontSize = 14.sp) }
-                CompactButton(onClick = { manual = (exIndex + 1).coerceAtMost(list.lastIndex) }, colors = ButtonDefaults.secondaryButtonColors()) { Text("›") }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SmallGlass("‹") { setManual((exIndex - 1).coerceAtLeast(0)) }
+                Box(
+                    Modifier.size(width = 76.dp, height = 40.dp).bounceClick {
+                        val lastOpenSet = list.sumOf { e -> e.sets.count { !it.done } } == 1
+                        WatchStore.logSet(day, exIndex, setIndex, reps)
+                        if (setIndex == ex.sets.lastIndex) setManual(null) // move on to the next exercise
+                        onLogged(lastOpenSet)
+                    }.clip(CircleShape).background(Accent),
+                    contentAlignment = Alignment.Center
+                ) { Text("Log", color = Color.Black, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
+                SmallGlass("›") { setManual((exIndex + 1).coerceAtMost(list.lastIndex)) }
             }
         }
+    }
+}
+
+@Composable
+private fun SmallGlass(label: String, onClick: () -> Unit) {
+    Box(Modifier.size(34.dp).bounceClick(onClick).glass(), contentAlignment = Alignment.Center) {
+        Text(label, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -221,19 +330,63 @@ private fun WorkoutPage(p: WatchPayload, onLogged: (finishedWorkout: Boolean) ->
 private fun RestPage(remainingMs: Long, totalMs: Long, onStart: () -> Unit, onSkip: () -> Unit) {
     val active = remainingMs > 0
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(
-            progress = if (active) remainingMs / totalMs.toFloat() else 0f,
-            modifier = Modifier.fillMaxSize().padding(4.dp),
-            strokeWidth = 8.dp,
-            indicatorColor = Blue,
-            trackColor = Dark
-        )
+        Canvas(Modifier.fillMaxSize().padding(5.dp)) { ringArc(if (active) remainingMs / totalMs.toFloat() else 0f, 7.dp.toPx()) }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Rest", fontSize = 13.sp, color = Gray)
-            Text(fmt(if (active) remainingMs else totalMs), fontSize = 44.sp, fontWeight = FontWeight.Bold)
+            Text("REST", fontSize = 11.sp, color = Gray, fontWeight = FontWeight.SemiBold, letterSpacing = .8.sp)
+            Text(fmt(if (active) remainingMs else totalMs), color = Color.White, fontSize = 46.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(6.dp))
-            if (active) Chip(onClick = onSkip, label = { Text("Skip") }, colors = ChipDefaults.secondaryChipColors())
-            else Chip(onClick = onStart, label = { Text("Start") })
+            if (active) {
+                Box(Modifier.size(width = 80.dp, height = 38.dp).bounceClick(onSkip).glass(), contentAlignment = Alignment.Center) {
+                    Text("Skip", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                }
+            } else {
+                Box(Modifier.size(width = 80.dp, height = 38.dp).bounceClick(onStart).clip(CircleShape).background(Accent), contentAlignment = Alignment.Center) {
+                    Text("Start", color = Color.Black, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+// ---------------- Checklist ----------------
+
+@Composable
+private fun ChecklistPage(p: WatchPayload, onJump: (Int) -> Unit) {
+    val day = p.day
+    val list = day?.let { p.plans[it] }.orEmpty()
+    if (list.isEmpty()) {
+        Message("Rest day\nNo checklist today")
+        return
+    }
+    val done = list.count { ex -> ex.sets.all { it.done } }
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 30.dp, vertical = 24.dp),
+        verticalArrangement = Arrangement.Center
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+            Text("Day $day  ", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            GradText("$done/${list.size}", 13.sp, FontWeight.Bold)
+        }
+        Spacer(Modifier.height(4.dp))
+        list.forEachIndexed { i, ex ->
+            val n = ex.sets.count { it.done }
+            Row(
+                Modifier.fillMaxWidth().height(21.dp).clickable { onJump(i) },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Canvas(Modifier.size(14.dp)) {
+                    when {
+                        n == ex.sets.size -> { drawCircle(Accent); drawCheck(1f, Color.Black, 1.6.dp.toPx()) }
+                        n > 0 -> ringArc(n / ex.sets.size.toFloat(), 2.dp.toPx())
+                        else -> drawCircle(Color.White.copy(alpha = .35f), style = Stroke(1.3.dp.toPx()))
+                    }
+                }
+                Spacer(Modifier.width(7.dp))
+                Text(
+                    ex.name, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = if (n == ex.sets.size) Gray else Color.White
+                )
+            }
         }
     }
 }
@@ -245,15 +398,61 @@ private fun MealPage(p: WatchPayload, onCheck: (String) -> Unit) {
     val next = p.items.firstOrNull { !it.done }
     val done = p.items.count { it.done }
     if (next == null) {
-        Message("All meals done ✅\n${p.items.size}/${p.items.size}")
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+            Canvas(Modifier.size(52.dp)) { drawCircle(Accent); drawCheck(1f, Color.Black, 3.dp.toPx()) }
+            Spacer(Modifier.height(8.dp))
+            Text("All meals done", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text("${p.items.size} of ${p.items.size}", color = Gray, fontSize = 12.sp)
+        }
         return
     }
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("Next up · $done/${p.items.size} done", fontSize = 11.sp, color = Gray)
-        Text(next.name, fontSize = 18.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text("NEXT UP · $done/${p.items.size}", fontSize = 10.sp, color = Gray, fontWeight = FontWeight.SemiBold, letterSpacing = .6.sp)
+        Text(next.name, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(next.detail, fontSize = 12.sp, color = Gray)
-        Spacer(Modifier.height(10.dp))
-        Button(onClick = { onCheck(next.id) }, Modifier.size(64.dp)) { Text("✓", fontSize = 28.sp) }
+        Spacer(Modifier.height(12.dp))
+        Box(Modifier.size(64.dp).bounceClick { onCheck(next.id) }.glass(), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.size(64.dp)) { drawCheck(1f, Aqua, 3.5.dp.toPx()) }
+        }
+    }
+}
+
+// ---------------- completion ----------------
+
+@Composable
+private fun CompleteOverlay(title: String, onDone: () -> Unit) {
+    val ctx = LocalContext.current
+    val fade = remember { Animatable(0f) }
+    val scale = remember { Animatable(.7f) }
+    val ring = remember { Animatable(0f) }
+    val check = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        launch { fade.animateTo(1f, tween(250)) }
+        launch { scale.animateTo(1f, spring(dampingRatio = .55f, stiffness = 260f)) }
+        ring.animateTo(1f, tween(700, easing = FastOutSlowInEasing))
+        buzz(ctx, longArrayOf(0, 60, 80, 60, 80, 220))
+        check.animateTo(1f, tween(300))
+        delay(2000)
+        fade.animateTo(0f, tween(250))
+        onDone()
+    }
+    Box(
+        Modifier.fillMaxSize().graphicsLayer { alpha = fade.value }.background(Color.Black)
+            .clickable(remember { MutableInteractionSource() }, null) { onDone() },
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Canvas(Modifier.size(104.dp).graphicsLayer { scaleX = scale.value; scaleY = scale.value }) {
+                drawCircle(Brush.radialGradient(listOf(Aqua.copy(alpha = .4f * ring.value), Color.Transparent)), radius = size.minDimension * .75f)
+                ringArc(ring.value, 8.dp.toPx())
+                inset(size.width * .2f) {
+                    drawCircle(Accent, alpha = check.value)
+                    drawCheck(check.value, Color.Black, 5.dp.toPx())
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(title, color = Color.White.copy(alpha = check.value), fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        }
     }
 }
 
@@ -262,7 +461,7 @@ private fun MealPage(p: WatchPayload, onCheck: (String) -> Unit) {
 @Composable
 private fun Message(text: String) {
     Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
-        Text(text, textAlign = TextAlign.Center, fontSize = 16.sp)
+        Text(text, color = Color.White, textAlign = TextAlign.Center, fontSize = 15.sp)
     }
 }
 
@@ -270,7 +469,8 @@ private fun Message(text: String) {
 private fun Dots(pager: PagerState, modifier: Modifier) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         repeat(pager.pageCount) { i ->
-            Box(Modifier.size(5.dp).background(if (i == pager.currentPage) Color.White else Color.DarkGray, CircleShape))
+            val sel = i == pager.currentPage
+            Box(Modifier.height(5.dp).width(if (sel) 12.dp else 5.dp).clip(CircleShape).background(if (sel) Color.White else Color.White.copy(alpha = .3f)))
         }
     }
 }
@@ -280,8 +480,8 @@ private fun fmt(ms: Long): String {
     return "%d:%02d".format(s / 60, s % 60)
 }
 
-private fun buzz(ctx: Context) = runCatching {
+private fun buzz(ctx: Context, pattern: LongArray) = runCatching {
     val v = if (Build.VERSION.SDK_INT >= 31) ctx.getSystemService(VibratorManager::class.java)?.defaultVibrator
     else @Suppress("DEPRECATION") ctx.getSystemService(Vibrator::class.java)
-    v?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 500, 200, 500, 200, 700), -1))
+    v?.vibrate(VibrationEffect.createWaveform(pattern, -1))
 }

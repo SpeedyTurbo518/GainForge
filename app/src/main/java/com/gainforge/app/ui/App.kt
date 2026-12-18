@@ -1,7 +1,10 @@
 package com.gainforge.app.ui
 
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.animation.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.Restaurant
@@ -11,18 +14,20 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.gainforge.app.data.Plan
-import com.gainforge.app.data.RestTimer
-import com.gainforge.app.data.fmtSec
-
-private val Accent = Color(0xFF0A84FF)
-val GoHarderColor = Color(0xFFFF9F0A)
+import com.gainforge.app.data.*
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.haze
+import dev.chrisbanes.haze.hazeChild
 
 private enum class Tab(val label: String, val icon: ImageVector) {
     WORKOUT("Workout", Icons.Rounded.FitnessCenter),
@@ -30,25 +35,22 @@ private enum class Tab(val label: String, val icon: ImageVector) {
     SHOPPING("Shopping", Icons.Rounded.ShoppingCart)
 }
 
+/** Frosted glass for floating bars. */
+val BarGlass = HazeStyle(Color.Black, HazeTint(Color(0xFF15181D).copy(alpha = .55f)), 26.dp, .05f)
+
+/** Space screens leave at the bottom so content can scroll under the floating bars. */
+val BottomInset = 150.dp
+
 @Composable
 fun GainForgeApp() {
-    val scheme = if (isSystemInDarkTheme()) darkColorScheme(
-        primary = Accent, onPrimary = Color.White,
-        primaryContainer = Color(0xFF0B3A6E), onPrimaryContainer = Color.White,
-        secondary = Accent, onSecondary = Color.White,
-        secondaryContainer = Color(0xFF1E3A5C), onSecondaryContainer = Color.White,
-        background = Color(0xFF0E0F12), surface = Color(0xFF0E0F12),
-        surfaceVariant = Color(0xFF2A2D33), onSurfaceVariant = Color(0xFFB4B8C0),
-        surfaceContainer = Color(0xFF17191D), surfaceContainerHighest = Color(0xFF22252A)
-    ) else lightColorScheme(
-        primary = Accent, onPrimary = Color.White,
-        primaryContainer = Color(0xFFD6E8FF), onPrimaryContainer = Color(0xFF00264D),
-        secondary = Accent, onSecondary = Color.White,
-        secondaryContainer = Color(0xFFD6E8FF), onSecondaryContainer = Color(0xFF00264D)
+    val scheme = darkColorScheme(
+        primary = GF.Blue, onPrimary = Color.Black, secondary = GF.Aqua, onSecondary = Color.Black,
+        background = Color.Black, onBackground = Color.White, surface = Color.Black, onSurface = Color.White,
+        onSurfaceVariant = GF.Gray
     )
-
     MaterialTheme(colorScheme = scheme) {
         var tab by rememberSaveable { mutableStateOf(Tab.WORKOUT) }
+        val haze = remember { HazeState() }
 
         // Keep the screen awake while resting so the countdown stays visible.
         val view = LocalView.current
@@ -58,53 +60,103 @@ fun GainForgeApp() {
             onDispose { view.keepScreenOn = false }
         }
 
-        Scaffold(
-            bottomBar = {
-                Column {
-                    RestBar()
-                    NavigationBar {
-                        Tab.entries.forEach { t ->
-                            NavigationBarItem(
-                                selected = tab == t,
-                                onClick = { tab = t },
-                                icon = { Icon(t.icon, null) },
-                                label = { Text(t.label) }
-                            )
-                        }
+        // Celebrate the moment the last set of the day is ticked (not when opening a finished day).
+        val key = Store.dayKey()
+        val complete = Store.dayComplete(key)
+        var seen by remember { mutableStateOf<Pair<String?, Boolean>?>(null) }
+        var celebrate by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(key, complete) {
+            val before = seen
+            if (before != null && before.first == key && !before.second && complete) {
+                celebrate = key
+                RestTimer.skip()
+            }
+            seen = key to complete
+        }
+
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            Box(Modifier.fillMaxSize().haze(haze).glow()) {
+                AnimatedContent(tab, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "tabs") { t ->
+                    when (t) {
+                        Tab.WORKOUT -> WorkoutScreen()
+                        Tab.MEALS -> MealsScreen()
+                        Tab.SHOPPING -> ShoppingScreen()
                     }
                 }
             }
-        ) { pad ->
-            Box(Modifier.padding(pad).consumeWindowInsets(pad)) {
-                when (tab) {
-                    Tab.WORKOUT -> WorkoutScreen()
-                    Tab.MEALS -> MealsScreen()
-                    Tab.SHOPPING -> ShoppingScreen()
+            Column(
+                Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                AnimatedVisibility(resting, enter = fadeIn() + slideInVertically { it / 2 }, exit = fadeOut() + slideOutVertically { it / 2 }) {
+                    RestBar(haze)
                 }
+                TabBar(tab, haze) { tab = it }
+            }
+            celebrate?.let { k ->
+                val day = Plan.day(k)
+                val sets = day?.exercises?.sumOf { it.sets } ?: 0
+                val harder = day?.exercises?.count { Store.hitTop(it, Store.setsFor(it)) } ?: 0
+                CompletionOverlay(
+                    title = "${day?.title ?: "Workout"} complete",
+                    subtitle = "$sets sets" + if (harder > 0) " · $harder ready to go harder" else "",
+                    haze = haze
+                ) { celebrate = null }
             }
         }
     }
 }
 
 @Composable
-private fun RestBar() {
-    if (!RestTimer.active) return
-    val left = RestTimer.remainingMs
-    Surface(color = MaterialTheme.colorScheme.primaryContainer) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Rest", fontSize = 18.sp, modifier = Modifier.weight(1f))
-                Text(fmtSec(left), fontSize = 32.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.width(12.dp))
-                OutlinedButton(onClick = { RestTimer.add(15) }) { Text("+15s") }
-                Spacer(Modifier.width(8.dp))
-                Button(onClick = { RestTimer.skip() }) { Text("Skip") }
+private fun TabBar(current: Tab, haze: HazeState, onSelect: (Tab) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(66.dp)
+            .clip(CircleShape)
+            .hazeChild(haze, BarGlass)
+            .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = .22f), Color.White.copy(alpha = .06f))), CircleShape)
+            .padding(6.dp)
+    ) {
+        Tab.entries.forEach { t ->
+            val sel = t == current
+            Column(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(if (sel) Color.White.copy(alpha = .12f) else Color.Transparent)
+                    .bounceClick { onSelect(t) },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Icon(t.icon, t.label, tint = if (sel) GF.Blue else GF.Gray, modifier = Modifier.size(24.dp))
+                Text(t.label, fontSize = 11.sp, color = if (sel) Color.White else GF.Gray, fontWeight = FontWeight.SemiBold)
             }
-            Spacer(Modifier.height(6.dp))
-            LinearProgressIndicator(
-                progress = { (left / (Plan.REST_SEC * 1000f)).coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth()
-            )
         }
+    }
+}
+
+@Composable
+private fun RestBar(haze: HazeState) {
+    val left = RestTimer.remainingMs
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(CircleShape)
+            .hazeChild(haze, BarGlass)
+            .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = .22f), Color.White.copy(alpha = .06f))), CircleShape)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Ring(left / (Plan.REST_SEC * 1000f), Modifier.size(42.dp), stroke = 4.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text("REST", color = GF.Gray, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = .6.sp)
+            Text(fmtSec(left), color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        }
+        GlassPillButton("+15s") { RestTimer.add(15) }
+        Spacer(Modifier.width(8.dp))
+        GlassPillButton("Skip", filled = true) { RestTimer.skip() }
     }
 }

@@ -108,7 +108,21 @@ object Store {
     fun hitTop(ex: Exercise, sets: List<SetEntry>?): Boolean =
         sets != null && sets.size >= ex.sets && sets.take(ex.sets).all { it.done && it.reps >= ex.high }
 
+    fun exerciseDone(ex: Exercise, date: String = today()): Boolean = setsFor(ex, date).all { it.done }
+
+    /** Every set of the day's exercises is done. */
+    fun dayComplete(key: String?, date: String = today()): Boolean {
+        val day = Plan.day(key) ?: return false
+        return day.exercises.all { exerciseDone(it, date) }
+    }
+
     // ---------- writes ----------
+
+    /** Checklist tick: mark every set of an exercise done (with its current reps) or undone. */
+    fun setExerciseDone(ex: Exercise, done: Boolean, date: String = today()) {
+        val sets = setsFor(ex, date).map { it.copy(done = done) }
+        update { d -> d.withLog(date) { it.copy(sets = it.sets + (ex.id to sets)) } }
+    }
 
     private fun AppData.withLog(date: String, f: (DayLog) -> DayLog): AppData =
         copy(logs = logs + (date to f(logs[date] ?: DayLog())))
