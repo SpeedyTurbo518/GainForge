@@ -62,7 +62,13 @@ fun WorkoutScreen() {
             LargeTitle(
                 title = day?.title ?: "Rest Day",
                 overline = LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, MMM d")),
-                trailing = if (complete) ({ Pill("Done") }) else null
+                trailing = if (complete) ({ Pill("Done") }) else null,
+                action = if (Store.log(date).sets.values.any { l -> l.any { it.done } }) ({
+                    ResetButton("Reset today's workout?", "All sets you logged today are cleared, on the phone and the watch.") {
+                        RestTimer.skip()
+                        Store.resetWorkout(date)
+                    }
+                }) else null
             )
             Text("7:00–8:15 AM · Gold's Gym LaGrange", color = GF.Gray, fontSize = 15.sp, modifier = Modifier.padding(bottom = 14.dp))
             Segmented(listOf("Day A", "Day B", "Rest"), when (key) { "A" -> 0; "B" -> 1; else -> 2 }) { i ->

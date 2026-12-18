@@ -28,7 +28,7 @@ object WatchSync {
             day = key,
             plans = Plan.days.associate { d ->
                 d.key to d.exercises.map { ex ->
-                    WExercise(ex.id, ex.name, if (ex.unit == RepUnit.SEC) "max sec" else ex.target, ex.high, ex.unit.label,
+                    WExercise(ex.id, ex.watchName, ex.watchGoal, ex.high, ex.unit.label,
                         Store.setsFor(ex, date).map { WSet(it.reps, it.lb, it.done) })
                 }
             },

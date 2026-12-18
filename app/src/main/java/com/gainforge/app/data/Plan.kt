@@ -25,6 +25,16 @@ data class Exercise(
     val targetText: String? = null
 ) {
     val target: String get() = targetText ?: (if (low == high) "$high" else "$low–$high") + " " + unit.label
+
+    /** Short name that fits on one line of a watch screen. */
+    val watchName: String get() = Plan.watchNames[id] ?: name
+
+    /** Short goal line for the watch, e.g. "goal 5–8" or "goal 8–10 / leg". */
+    val watchGoal: String get() = when (unit) {
+        RepUnit.SEC -> "hold max · goal $high s"
+        RepUnit.REPS_LEG -> "goal " + (if (low == high) "$high" else "$low–$high") + " / leg"
+        RepUnit.REPS -> "goal " + if (low == high) "$high" else "$low–$high"
+    }
 }
 
 data class TrainingDay(val key: String, val title: String, val exercises: List<Exercise>)
@@ -38,6 +48,14 @@ object Plan {
     const val KCAL_TARGET = 2780
     const val PROTEIN_TARGET = 150
     const val SCHEDULE = "Mon = Day A · Tue = Day B · 7:00–8:15 AM · Gold's Gym LaGrange"
+
+    val watchNames = mapOf(
+        "bss" to "Split squats",
+        "hkr" to "Knee raises",
+        "pistol" to "Pistol squats",
+        "slgb" to "Glute bridges",
+        "lsit" to "L-sit",
+    )
 
     val dayA = TrainingDay(
         "A", "Day A", listOf(

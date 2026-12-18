@@ -13,8 +13,8 @@ android {
         applicationId = "com.gainforge.app" // same as phone app (required for Wearable Data Layer)
         minSdk = 30   // Wear OS 3+ (Galaxy Watch4 and newer)
         targetSdk = 36
-        versionCode = 3
-        versionName = "2.1"
+        versionCode = 4
+        versionName = "2.2"
     }
     buildTypes {
         release {

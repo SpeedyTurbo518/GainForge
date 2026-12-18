@@ -210,6 +210,7 @@ fun WearApp(activity: MainActivity) {
                         PAGE_REST -> RestPage(
                             remainingMs = if (restEnd == 0L) 0 else max(0, restEnd - now),
                             totalMs = restSec * 1000L,
+                            upNext = upNext(p),
                             onStart = { startRest() },
                             onSkip = { restEnd = 0L; activity.keepScreenOn(false) }
                         )
@@ -238,13 +239,13 @@ private fun WorkoutPage(p: WatchPayload, manual: Int?, setManual: (Int?) -> Unit
     val list = day?.let { p.plans[it] }.orEmpty()
     if (day == null || list.isEmpty()) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("REST DAY", color = Gray, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = .8.sp)
-            Text("Recover", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text("Rest day", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Text("Train anyway?", color = Gray, fontSize = 14.sp)
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("A", "B").forEach { k ->
-                    Box(Modifier.size(width = 72.dp, height = 40.dp).bounceClick { onDay(k) }.glass(), contentAlignment = Alignment.Center) {
-                        Text("Day $k", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Box(Modifier.size(width = 76.dp, height = 46.dp).bounceClick { onDay(k) }.glass(), contentAlignment = Alignment.Center) {
+                        Text("Day $k", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -261,8 +262,8 @@ private fun WorkoutPage(p: WatchPayload, manual: Int?, setManual: (Int?) -> Unit
                 inset(size.width * .2f) { drawCircle(Accent); drawCheck(1f, Color.Black, 3.dp.toPx()) }
             }
             Spacer(Modifier.height(8.dp))
-            Text("Day $day complete", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            if (maxed > 0) GradText("$maxed ready to go harder", 12.sp)
+            Text("Day $day done", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            if (maxed > 0) GradText("$maxed to go harder", 14.sp)
         }
         return
     }
@@ -272,69 +273,61 @@ private fun WorkoutPage(p: WatchPayload, manual: Int?, setManual: (Int?) -> Unit
     val setIndex = ex.sets.indexOfFirst { !it.done }
 
     Column(
-        Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 16.dp),
+        Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("DAY $day · ${exIndex + 1} OF ${list.size}", fontSize = 10.sp, color = Gray, fontWeight = FontWeight.SemiBold, letterSpacing = .6.sp)
-        Text(ex.name, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (setIndex == -1) {
-            val maxed = ex.sets.all { it.reps >= ex.high }
-            Spacer(Modifier.height(10.dp))
-            if (maxed) GradText("Go harder", 18.sp, FontWeight.Bold) else GradText("All sets done", 16.sp)
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SmallGlass("‹") { setManual((exIndex - 1).coerceAtLeast(0)) }
-                SmallGlass("›") { setManual((exIndex + 1).coerceAtMost(list.lastIndex)) }
+            // Picked a finished exercise from the checklist.
+            Text(ex.name, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(6.dp))
+            if (ex.sets.all { it.reps >= ex.high }) GradText("Done · go harder", 16.sp, FontWeight.Bold)
+            else GradText("Done ✓", 16.sp, FontWeight.Bold)
+            Spacer(Modifier.height(14.dp))
+            Box(Modifier.size(width = 120.dp, height = 44.dp).bounceClick { setManual(null) }.glass(), contentAlignment = Alignment.Center) {
+                Text("Next exercise", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             }
-        } else {
-            Text("Set ${setIndex + 1} of ${ex.sets.size} · ${ex.target}", fontSize = 12.sp, color = Gray)
-            val step = if (ex.unit == "sec") 5 else 1
-            var reps by remember(ex.id, setIndex) { mutableIntStateOf(ex.sets[setIndex].reps) }
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
-                Box(Modifier.size(46.dp).bounceClick { reps = max(0, reps - step) }.glass(), contentAlignment = Alignment.Center) {
-                    Text("−", color = Color.White, fontSize = 26.sp)
-                }
-                Text("$reps", color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.width(66.dp))
-                Box(Modifier.size(46.dp).bounceClick { reps += step }.glass(), contentAlignment = Alignment.Center) {
-                    Text("+", color = Color.White, fontSize = 26.sp)
-                }
+            return@Column
+        }
+        GradText("SET ${setIndex + 1} OF ${ex.sets.size}", 14.sp, FontWeight.Bold)
+        Text(ex.name, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val step = if (ex.unit == "sec") 5 else 1
+        var reps by remember(ex.id, setIndex) { mutableIntStateOf(ex.sets[setIndex].reps) }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
+            Box(Modifier.size(50.dp).bounceClick { reps = max(0, reps - step) }.glass(), contentAlignment = Alignment.Center) {
+                Text("−", color = Color.White, fontSize = 30.sp)
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SmallGlass("‹") { setManual((exIndex - 1).coerceAtLeast(0)) }
-                Box(
-                    Modifier.size(width = 76.dp, height = 40.dp).bounceClick {
-                        val lastOpenSet = list.sumOf { e -> e.sets.count { !it.done } } == 1
-                        WatchStore.logSet(day, exIndex, setIndex, reps)
-                        if (setIndex == ex.sets.lastIndex) setManual(null) // move on to the next exercise
-                        onLogged(lastOpenSet)
-                    }.clip(CircleShape).background(Accent),
-                    contentAlignment = Alignment.Center
-                ) { Text("Log", color = Color.Black, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
-                SmallGlass("›") { setManual((exIndex + 1).coerceAtMost(list.lastIndex)) }
+            Text("$reps", color = Color.White, fontSize = 46.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.width(76.dp))
+            Box(Modifier.size(50.dp).bounceClick { reps += step }.glass(), contentAlignment = Alignment.Center) {
+                Text("+", color = Color.White, fontSize = 30.sp)
             }
         }
-    }
-}
-
-@Composable
-private fun SmallGlass(label: String, onClick: () -> Unit) {
-    Box(Modifier.size(34.dp).bounceClick(onClick).glass(), contentAlignment = Alignment.Center) {
-        Text(label, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Text(ex.target, color = Gray, fontSize = 13.sp)
+        Spacer(Modifier.height(6.dp))
+        Box(
+            Modifier.size(width = 124.dp, height = 46.dp).bounceClick {
+                val lastOpenSet = list.sumOf { e -> e.sets.count { !it.done } } == 1
+                WatchStore.logSet(day, exIndex, setIndex, reps)
+                if (setIndex == ex.sets.lastIndex) setManual(null) // move on to the next exercise
+                onLogged(lastOpenSet)
+            }.clip(CircleShape).background(Accent),
+            contentAlignment = Alignment.Center
+        ) { Text("LOG SET", color = Color.Black, fontSize = 16.sp, fontWeight = FontWeight.Bold, letterSpacing = .5.sp) }
     }
 }
 
 // ---------------- Rest ----------------
 
 @Composable
-private fun RestPage(remainingMs: Long, totalMs: Long, onStart: () -> Unit, onSkip: () -> Unit) {
+private fun RestPage(remainingMs: Long, totalMs: Long, upNext: String?, onStart: () -> Unit, onSkip: () -> Unit) {
     val active = remainingMs > 0
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize().padding(5.dp)) { ringArc(if (active) remainingMs / totalMs.toFloat() else 0f, 7.dp.toPx()) }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("REST", fontSize = 11.sp, color = Gray, fontWeight = FontWeight.SemiBold, letterSpacing = .8.sp)
-            Text(fmt(if (active) remainingMs else totalMs), color = Color.White, fontSize = 46.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(6.dp))
+            Text("Rest", fontSize = 15.sp, color = Gray, fontWeight = FontWeight.SemiBold)
+            Text(fmt(if (active) remainingMs else totalMs), color = Color.White, fontSize = 50.sp, fontWeight = FontWeight.Bold)
+            if (upNext != null) Text(upNext, color = Color.White.copy(alpha = .8f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 28.dp))
+            Spacer(Modifier.height(8.dp))
             if (active) {
                 Box(Modifier.size(width = 80.dp, height = 38.dp).bounceClick(onSkip).glass(), contentAlignment = Alignment.Center) {
                     Text("Skip", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
@@ -360,35 +353,42 @@ private fun ChecklistPage(p: WatchPayload, onJump: (Int) -> Unit) {
     }
     val done = list.count { ex -> ex.sets.all { it.done } }
     Column(
-        Modifier.fillMaxSize().padding(horizontal = 30.dp, vertical = 24.dp),
+        Modifier.fillMaxSize().padding(horizontal = 26.dp, vertical = 22.dp),
         verticalArrangement = Arrangement.Center
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-            Text("Day $day  ", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            GradText("$done/${list.size}", 13.sp, FontWeight.Bold)
+        Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.Center) {
+            Text("Day $day  ", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            GradText("$done of ${list.size}", 15.sp, FontWeight.Bold)
         }
-        Spacer(Modifier.height(4.dp))
         list.forEachIndexed { i, ex ->
             val n = ex.sets.count { it.done }
             Row(
-                Modifier.fillMaxWidth().height(21.dp).clickable { onJump(i) },
+                Modifier.fillMaxWidth().height(24.dp).clickable { onJump(i) },
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Canvas(Modifier.size(14.dp)) {
+                Canvas(Modifier.size(17.dp)) {
                     when {
-                        n == ex.sets.size -> { drawCircle(Accent); drawCheck(1f, Color.Black, 1.6.dp.toPx()) }
-                        n > 0 -> ringArc(n / ex.sets.size.toFloat(), 2.dp.toPx())
-                        else -> drawCircle(Color.White.copy(alpha = .35f), style = Stroke(1.3.dp.toPx()))
+                        n == ex.sets.size -> { drawCircle(Accent); drawCheck(1f, Color.Black, 2.dp.toPx()) }
+                        n > 0 -> ringArc(n / ex.sets.size.toFloat(), 2.4.dp.toPx())
+                        else -> drawCircle(Color.White.copy(alpha = .4f), radius = size.minDimension / 2 - 1.dp.toPx(), style = Stroke(1.5.dp.toPx()))
                     }
                 }
-                Spacer(Modifier.width(7.dp))
+                Spacer(Modifier.width(8.dp))
                 Text(
-                    ex.name, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    color = if (n == ex.sets.size) Gray else Color.White
+                    ex.name, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = if (n == ex.sets.size) Gray else Color.White, modifier = Modifier.weight(1f)
                 )
+                if (n in 1 until ex.sets.size) Text("$n/${ex.sets.size}", fontSize = 12.sp, color = Gray)
             }
         }
     }
+}
+
+/** "Next: Push-ups · set 2" for the rest screen. */
+private fun upNext(p: WatchPayload): String? {
+    val list = p.day?.let { p.plans[it] } ?: return null
+    val ex = list.firstOrNull { e -> e.sets.any { !it.done } } ?: return null
+    return "Next: ${ex.name} · set ${ex.sets.indexOfFirst { !it.done } + 1}"
 }
 
 // ---------------- Meals ----------------
@@ -407,13 +407,15 @@ private fun MealPage(p: WatchPayload, onCheck: (String) -> Unit) {
         return
     }
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("NEXT UP · $done/${p.items.size}", fontSize = 10.sp, color = Gray, fontWeight = FontWeight.SemiBold, letterSpacing = .6.sp)
-        Text(next.name, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(next.detail, fontSize = 12.sp, color = Gray)
-        Spacer(Modifier.height(12.dp))
+        Text("Next up", fontSize = 14.sp, color = Gray, fontWeight = FontWeight.SemiBold)
+        Text(next.name, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(next.detail, fontSize = 14.sp, color = Gray)
+        Spacer(Modifier.height(10.dp))
         Box(Modifier.size(64.dp).bounceClick { onCheck(next.id) }.glass(), contentAlignment = Alignment.Center) {
             Canvas(Modifier.size(64.dp)) { drawCheck(1f, Aqua, 3.5.dp.toPx()) }
         }
+        Spacer(Modifier.height(4.dp))
+        Text("$done of ${p.items.size} done", fontSize = 12.sp, color = Gray)
     }
 }
 

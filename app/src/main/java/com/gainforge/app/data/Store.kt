@@ -150,6 +150,12 @@ object Store {
         d.withLog(date) { it.copy(checked = if (checked) it.checked + id else it.checked - id) }
     }
 
+    /** Clear today's logged sets (the chosen day stays). */
+    fun resetWorkout(date: String = today()) = update { d -> d.withLog(date) { it.copy(sets = emptyMap()) } }
+
+    /** Clear today's meal and creatine checks. */
+    fun resetMeals(date: String = today()) = update { d -> d.withLog(date) { it.copy(checked = emptySet()) } }
+
     fun toggleShop(id: String) = update { d ->
         d.copy(shopping = if (id in d.shopping) d.shopping - id else d.shopping + id)
     }

@@ -11,7 +11,7 @@ Download the official APKs from the **[Releases](../../releases)** page:
 | `GainForge-phone.apk` | Android phone (Android 8.0+) |
 | `GainForge-watch.apk` | Galaxy Watch4 or newer (Wear OS 3+) |
 
-## What's inside (2.1)
+## What's inside (2.2)
 A dead-simple tracker for one fixed bodyweight program and meal plan. Edit `app/.../data/Plan.kt` to change it.
 
 **Look:** black and white with bright baby-blue → aqua accents and frosted-glass panels. The floating tab bar and rest bar use a real backdrop blur ([Haze](https://github.com/chrisbanes/haze)).
@@ -22,10 +22,11 @@ A dead-simple tracker for one fixed bodyweight program and meal plan. Edit `app/
   - Day B: dips 4×6–10, chin-ups 3×6–10, box pistol squats 3×5–8/leg, pike push-ups 3×8–12, single-leg glute bridges 3×10/leg, L-sit hold 3 × max time (30 s counts as the top).
 - **Meals**: Shake 1, Shake 2, beef-pasta dinner and Shake 3, each with a checkbox, plus "Creatine taken". Calories and protein add up against ~2,780 cal / ~150 g.
 - **Shopping**: a weekly checklist grouped into Supplements, Dairy, Meat, Pantry and Produce.
+- **Reset**: each tab has a Reset button at the top right (today's sets, today's meal checks, or the shopping list). It asks before clearing anything.
 
 **Wear OS watch: four swipe pages, no scrolling lists**
-1. **Workout**: today's exercise, set number and target reps, with big − / + buttons and **Log**. Logging a set jumps to the rest timer. The last set plays the completion animation with a success buzz.
-2. **Rest**: a 2:00 ring countdown that vibrates when it's done.
+1. **Workout**: set number, a short exercise name, one big rep count with − / +, the goal, and **LOG SET**. Logging a set jumps to the rest timer. The last set plays the completion animation with a success buzz.
+2. **Rest**: a 2:00 ring countdown that says what's next and vibrates when it's done.
 3. **Checklist**: every exercise for the day on one screen; tap one to jump to it.
 4. **Next meal**: the next shake, meal or creatine, with one big check button.
 

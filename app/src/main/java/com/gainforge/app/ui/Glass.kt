@@ -71,9 +71,17 @@ fun GlassCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.()
 // ---------------- text ----------------
 
 @Composable
-fun LargeTitle(title: String, overline: String? = null, trailing: @Composable (() -> Unit)? = null) {
+fun LargeTitle(
+    title: String,
+    overline: String? = null,
+    trailing: @Composable (() -> Unit)? = null,
+    action: @Composable (() -> Unit)? = null
+) {
     Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 14.dp)) {
-        if (overline != null) Text(overline.uppercase(), color = GF.Gray, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = .6.sp)
+        Row(Modifier.fillMaxWidth().heightIn(min = 38.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(overline?.uppercase() ?: "", color = GF.Gray, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = .6.sp, modifier = Modifier.weight(1f))
+            if (action != null) action()
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-.6).sp, modifier = Modifier.weight(1f, fill = false))
             if (trailing != null) { Spacer(Modifier.width(10.dp)); trailing() }
@@ -117,8 +125,8 @@ fun GlassCircleButton(label: String, size: Dp = 44.dp, onClick: () -> Unit) {
 }
 
 @Composable
-fun GlassPillButton(label: String, filled: Boolean = false, onClick: () -> Unit) {
-    val m = Modifier.bounceClick(onClick = onClick).height(38.dp)
+fun GlassPillButton(label: String, filled: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val m = modifier.bounceClick(onClick = onClick).height(38.dp)
     Box(
         (if (filled) m.clip(CircleShape).background(GF.Accent) else m.glass(CircleShape, strong = true)).padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center
@@ -200,4 +208,36 @@ fun ThinProgress(progress: Float, modifier: Modifier = Modifier) {
 @Composable
 fun Hairline() {
     Box(Modifier.fillMaxWidth().height(.5.dp).background(Color.White.copy(alpha = .10f)))
+}
+
+/** Frosted confirm sheet, e.g. before a reset. */
+@Composable
+fun ConfirmDialog(title: String, message: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(28.dp))
+                .background(Brush.verticalGradient(listOf(Color(0xFF23272D), Color(0xFF15181C))))
+                .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = .22f), Color.White.copy(alpha = .05f))), RoundedCornerShape(28.dp))
+                .padding(22.dp)
+        ) {
+            Text(title, color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            Text(message, color = GF.Gray, fontSize = 15.sp, lineHeight = 21.sp)
+            Spacer(Modifier.height(20.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GlassPillButton("Cancel", modifier = Modifier.weight(1f), onClick = onDismiss)
+                GlassPillButton(confirm, filled = true, modifier = Modifier.weight(1f)) { onConfirm(); onDismiss() }
+            }
+        }
+    }
+}
+
+/** Small "Reset" pill that asks before doing anything. */
+@Composable
+fun ResetButton(title: String, message: String, onReset: () -> Unit) {
+    var ask by remember { mutableStateOf(false) }
+    GlassPillButton("Reset") { ask = true }
+    if (ask) ConfirmDialog(title, message, "Reset", onReset) { ask = false }
 }

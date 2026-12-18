@@ -30,7 +30,9 @@ fun MealsScreen() {
         modifier = Modifier.fillMaxSize().statusBarsPadding()
     ) {
         item {
-            LargeTitle("Meals", overline = "Today")
+            LargeTitle("Meals", overline = "Today", action = if (checked.isNotEmpty()) ({
+                ResetButton("Reset today's meals?", "All meal and creatine checks for today are cleared.") { Store.resetMeals(date) }
+            }) else null)
             GlassCard {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     Gauge("Calories", kcal, Plan.KCAL_TARGET, "", Brush.sweepGradient(listOf(GF.Blue, Color(0xFF9EDCFF), GF.Blue)))

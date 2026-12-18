@@ -25,8 +25,8 @@ fun ShoppingScreen() {
         modifier = Modifier.fillMaxSize().statusBarsPadding()
     ) {
         item {
-            LargeTitle("Shopping", overline = "For one week", trailing = if (got.isNotEmpty()) ({
-                GlassPillButton("Reset") { Store.clearShopping() }
+            LargeTitle("Shopping", overline = "For one week", action = if (got.isNotEmpty()) ({
+                ResetButton("Reset shopping list?", "Every item goes back to unchecked.") { Store.clearShopping() }
             }) else null)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("$have of $total in the cart", color = GF.Gray, fontSize = 15.sp, modifier = Modifier.weight(1f))
