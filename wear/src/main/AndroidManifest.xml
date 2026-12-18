@@ -5,9 +5,6 @@
 
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <!-- Heart rate: BODY_SENSORS on Wear OS 3-5, health.READ_HEART_RATE on Wear OS 6+ -->
-    <uses-permission android:name="android.permission.BODY_SENSORS" android:maxSdkVersion="35" />
-    <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
 
     <application
         android:allowBackup="true"
@@ -18,7 +15,7 @@
         android:theme="@style/Theme.GainForgeWear">
 
         <uses-library android:name="com.google.android.wearable" android:required="false" />
-        <!-- Timers work without the phone; plan data syncs when the phone is nearby -->
+        <!-- Works without the phone; logs sync when the phone is nearby -->
         <meta-data android:name="com.google.android.wearable.standalone" android:value="true" />
 
         <activity

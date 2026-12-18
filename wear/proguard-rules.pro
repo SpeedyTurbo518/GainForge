@@ -1,4 +1,2 @@
--keep class com.gainforge.wear.WatchPayload { *; }
--keep class com.gainforge.wear.WatchExercise { *; }
--keep class com.gainforge.wear.WatchWorkoutDone { *; }
+-keep class com.gainforge.wear.** { *; }
 -keepattributes *Annotation*, InnerClasses

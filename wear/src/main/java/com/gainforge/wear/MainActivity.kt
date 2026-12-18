@@ -1,12 +1,6 @@
 package com.gainforge.wear
 
-import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
-import android.hardware.Sensor
-import android.hardware.SensorEvent
-import android.hardware.SensorEventListener
-import android.hardware.SensorManager
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -15,17 +9,16 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -33,10 +26,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
-import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
-import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material.*
 import com.google.android.gms.wearable.DataClient
 import com.google.android.gms.wearable.DataEvent
@@ -46,7 +36,7 @@ import com.google.android.gms.wearable.Wearable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
-import kotlin.math.roundToInt
+import kotlin.math.max
 
 private const val STATE_PATH = "/gainforge/state"
 
@@ -61,6 +51,7 @@ class MainActivity : ComponentActivity(), DataClient.OnDataChangedListener {
         super.onResume()
         Wearable.getDataClient(this).addListener(this)
         lifecycleScope.launch {
+            WatchStore.flush(this@MainActivity)
             runCatching {
                 val items = Wearable.getDataClient(this@MainActivity).dataItems.await()
                 items.forEach { item ->
@@ -89,161 +80,72 @@ class MainActivity : ComponentActivity(), DataClient.OnDataChangedListener {
         if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
-}
 
-// ---------------- Navigation ----------------
-
-private sealed interface WScreen {
-    data object Home : WScreen
-    data object Workout : WScreen
-    data object RestPick : WScreen
-    data class Countdown(val seconds: Int, val label: String) : WScreen
-    data object IntervalPick : WScreen
-    data class Interval(val work: Int, val rest: Int, val rounds: Int) : WScreen
-    data object Stopwatch : WScreen
-    data object HeartRate : WScreen
+    /** Send queued logs to the phone. */
+    fun sync() { lifecycleScope.launch { WatchStore.flush(this@MainActivity) } }
 }
 
 private val Blue = Color(0xFF0A84FF)
-private val Mint = Color(0xFF63E6E2)
-private val Glass = Color(0xFF1C1F26)
+private val Orange = Color(0xFFFF9F0A)
+private val Gray = Color(0xFFAAAAAA)
+private val Dark = Color(0xFF22252B)
+
+private const val PAGE_WORKOUT = 0
+private const val PAGE_REST = 1
+private const val PAGE_MEAL = 2
 
 @Composable
 fun WearApp(activity: MainActivity) {
-    val payload = WatchStore.payload
-    val accent = payload?.let { Color(it.accent) } ?: Blue
-    var screen by remember { mutableStateOf<WScreen>(WScreen.Home) }
-    val back = { screen = WScreen.Home }
-
-    MaterialTheme(colors = Colors(primary = accent, primaryVariant = accent, secondary = Mint, background = Color.Black, surface = Glass, onPrimary = Color.White, onSurface = Color.White)) {
-        BackHandler(enabled = screen != WScreen.Home) { back() }
-        when (val s = screen) {
-            WScreen.Home -> HomeScreen(payload, accent) { screen = it }
-            WScreen.Workout -> WorkoutScreen(activity, payload, accent, back)
-            WScreen.RestPick -> PickScreen("Rest timer", listOf(45, 60, 90, 120, 180).map { "${fmtSec(it)} rest" to WScreen.Countdown(it, "Rest") }) { screen = it }
-            is WScreen.Countdown -> CountdownScreen(s.seconds, s.label, accent, onDone = back, onCancel = back)
-            WScreen.IntervalPick -> PickScreen(
-                "Intervals",
-                listOf(
-                    "Tabata 20/10 ×8" to WScreen.Interval(20, 10, 8),
-                    "HIIT 40/20 ×10" to WScreen.Interval(40, 20, 10),
-                    "EMOM 60 ×10" to WScreen.Interval(60, 0, 10),
-                    "Boxing 3m/1m ×5" to WScreen.Interval(180, 60, 5)
-                )
-            ) { screen = it }
-            is WScreen.Interval -> IntervalScreen(activity, s.work, s.rest, s.rounds, accent, back)
-            WScreen.Stopwatch -> StopwatchScreen(accent)
-            WScreen.HeartRate -> HeartRateScreen(accent)
-        }
-    }
-}
-
-// ---------------- Home ----------------
-
-@Composable
-private fun HomeScreen(p: WatchPayload?, accent: Color, go: (WScreen) -> Unit) {
     val ctx = LocalContext.current
+    val pager = rememberPagerState { 3 }
     val scope = rememberCoroutineScope()
-    val list = rememberScalingLazyListState()
-    Scaffold(timeText = { TimeText() }, vignette = { Vignette(VignettePosition.TopAndBottom) }, positionIndicator = { PositionIndicator(scalingLazyListState = list) }) {
-        ScalingLazyColumn(Modifier.fillMaxSize(), state = list, horizontalAlignment = Alignment.CenterHorizontally) {
-            item {
-                Text(
-                    if (p != null) "${p.emoji} ${p.name}" else "💪 GainForge",
-                    fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color.White
-                )
+
+    // ---- rest timer ----
+    var restEnd by remember { mutableLongStateOf(0L) }
+    var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    val restSec = WatchStore.payload?.restSec ?: 120
+    LaunchedEffect(restEnd) {
+        if (restEnd == 0L) return@LaunchedEffect
+        activity.keepScreenOn(true)
+        while (true) {
+            now = SystemClock.elapsedRealtime()
+            if (now >= restEnd) {
+                restEnd = 0L
+                buzz(ctx)
+                pager.animateScrollToPage(PAGE_WORKOUT)
+                break
             }
-            if (p != null) {
-                item { FuelRing(p, accent) }
-                item {
-                    Chip(
-                        onClick = { go(WScreen.Workout) },
-                        label = { Text(if (p.doneToday) "Train again" else "Start workout", maxLines = 1) },
-                        secondaryLabel = { Text(p.workoutTitle + " · " + p.exercises.size + " ex", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        icon = { Text("🏋️", fontSize = 18.sp) },
-                        colors = ChipDefaults.primaryChipColors(backgroundColor = accent),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                item {
-                    Chip(
-                        onClick = {
-                            WatchStore.addWaterLocal(250)
-                            scope.launch { PhoneLink.send(ctx, "/gainforge/water", "250") }
-                            buzz(ctx, 60)
-                        },
-                        label = { Text("Water +250 ml") },
-                        secondaryLabel = { Text("${p.waterMl} / ${p.waterTargetMl} ml") },
-                        icon = { Text("💧", fontSize = 18.sp) },
-                        colors = ChipDefaults.secondaryChipColors(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
+            delay(200)
+        }
+        activity.keepScreenOn(false)
+    }
+    fun startRest() { now = SystemClock.elapsedRealtime(); restEnd = now + restSec * 1000L }
+
+    MaterialTheme(colors = Colors(primary = Blue, secondary = Orange, background = Color.Black, surface = Dark, onPrimary = Color.White, onSurface = Color.White)) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            val p = WatchStore.current()
+            if (p == null) {
+                Message("Open GainForge on your phone to sync")
             } else {
-                item {
-                    Text(
-                        "Open GainForge on your phone to sync your plan. Timers work right away.",
-                        textAlign = TextAlign.Center, fontSize = 12.sp, color = Color.LightGray, modifier = Modifier.padding(8.dp)
-                    )
+                HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
+                    when (page) {
+                        PAGE_WORKOUT -> WorkoutPage(p, onLogged = { finished ->
+                            activity.sync()
+                            if (!finished) {
+                                startRest()
+                                scope.launch { pager.animateScrollToPage(PAGE_REST) }
+                            }
+                        }, onDay = { WatchStore.chooseDay(it); activity.sync() })
+                        PAGE_REST -> RestPage(
+                            remainingMs = if (restEnd == 0L) 0 else max(0, restEnd - now),
+                            totalMs = restSec * 1000L,
+                            onStart = { startRest() },
+                            onSkip = { restEnd = 0L; activity.keepScreenOn(false) }
+                        )
+                        else -> MealPage(p) { WatchStore.check(it); activity.sync() }
+                    }
                 }
-            }
-            item { NavChip("⏱️", "Rest timer", "Between sets") { go(WScreen.RestPick) } }
-            item { NavChip("🔥", "Intervals", "Tabata · HIIT · EMOM") { go(WScreen.IntervalPick) } }
-            item { NavChip("⏲️", "Stopwatch", null) { go(WScreen.Stopwatch) } }
-            item { NavChip("❤️", "Heart rate", null) { go(WScreen.HeartRate) } }
-            if (p != null) item {
-                val unit = if (p.imperial) "lb" else "kg"
-                val f = if (p.imperial) 2.20462 else 1.0
-                Text(
-                    "Goal ${(p.currentKg * f).roundToInt()} → ${(p.targetKg * f).roundToInt()} $unit",
-                    fontSize = 12.sp, color = Color.Gray, modifier = Modifier.padding(top = 6.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun FuelRing(p: WatchPayload, accent: Color) {
-    Box(Modifier.size(96.dp).padding(4.dp), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(
-            progress = (p.kcalEaten / p.kcalTarget.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f),
-            modifier = Modifier.fillMaxSize(), indicatorColor = accent, trackColor = Glass, strokeWidth = 7.dp
-        )
-        CircularProgressIndicator(
-            progress = (p.proteinEaten / p.proteinTarget.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f),
-            modifier = Modifier.fillMaxSize().padding(10.dp), indicatorColor = Mint, trackColor = Glass, strokeWidth = 5.dp
-        )
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("${p.kcalEaten}", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-            Text("/${p.kcalTarget}", fontSize = 10.sp, color = Color.Gray)
-            Text("${p.proteinEaten}g P", fontSize = 10.sp, color = Mint)
-        }
-    }
-}
-
-@Composable
-private fun NavChip(emoji: String, label: String, sub: String?, onClick: () -> Unit) {
-    Chip(
-        onClick = onClick,
-        label = { Text(label) },
-        secondaryLabel = sub?.let { { Text(it, maxLines = 1) } },
-        icon = { Text(emoji, fontSize = 18.sp) },
-        colors = ChipDefaults.chipColors(backgroundColor = Glass),
-        modifier = Modifier.fillMaxWidth()
-    )
-}
-
-@Composable
-private fun PickScreen(title: String, options: List<Pair<String, WScreen>>, go: (WScreen) -> Unit) {
-    val list = rememberScalingLazyListState()
-    Scaffold(timeText = { TimeText() }, positionIndicator = { PositionIndicator(scalingLazyListState = list) }) {
-        ScalingLazyColumn(Modifier.fillMaxSize(), state = list) {
-            item { Text(title, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center) }
-            options.forEach { (label, target) ->
-                item {
-                    Chip(onClick = { go(target) }, label = { Text(label) }, colors = ChipDefaults.chipColors(backgroundColor = Glass), modifier = Modifier.fillMaxWidth())
-                }
+                Dots(pager, Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp))
             }
         }
     }
@@ -252,257 +154,134 @@ private fun PickScreen(title: String, options: List<Pair<String, WScreen>>, go: 
 // ---------------- Workout ----------------
 
 @Composable
-private fun WorkoutScreen(activity: MainActivity, p: WatchPayload?, accent: Color, onExit: () -> Unit) {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val exercises = p?.exercises.orEmpty()
-    var exIdx by remember { mutableIntStateOf(0) }
-    var setIdx by remember { mutableIntStateOf(0) }
-    var setsDone by remember { mutableIntStateOf(0) }
-    var resting by remember { mutableStateOf(false) }
-    var finished by remember { mutableStateOf(false) }
-    val startedAt = remember { SystemClock.elapsedRealtime() }
-    val hr = rememberHeartRate()
-
-    DisposableEffect(Unit) {
-        activity.keepScreenOn(true)
-        onDispose { activity.keepScreenOn(false) }
-    }
-
-    fun finish() {
-        finished = true
-        val done = WatchWorkoutDone(p?.workoutTitle ?: "Workout", (SystemClock.elapsedRealtime() - startedAt) / 1000, setsDone)
-        WatchStore.markDoneLocal()
-        scope.launch { PhoneLink.send(ctx, "/gainforge/workout", WatchStore.json.encodeToString(WatchWorkoutDone.serializer(), done)) }
-        buzz(ctx, 500)
-    }
-
-    if (exercises.isEmpty()) {
-        CenterMessage("No workout synced yet.\nOpen GainForge on your phone.") { onExit() }
-        return
-    }
-    if (finished) {
-        CenterMessage("Workout complete! 🎉\n$setsDone sets · ${(SystemClock.elapsedRealtime() - startedAt) / 60000} min\nSaved to your phone.") { onExit() }
-        return
-    }
-    val ex = exercises[exIdx]
-    if (resting) {
-        CountdownScreen(ex.restSec, "Rest", accent, heartRate = hr.value, onDone = { resting = false }, onCancel = { resting = false })
-        return
-    }
-
-    Scaffold(timeText = { TimeText() }) {
-        Column(
-            Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 26.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Text("${exIdx + 1}/${exercises.size} · ${p?.workoutTitle}", fontSize = 11.sp, color = Color.Gray)
-            Text(ex.name, fontWeight = FontWeight.Bold, fontSize = 16.sp, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text("Set ${setIdx + 1} of ${ex.sets} · ${ex.reps} reps", fontSize = 12.sp, color = accent)
-            hr.value?.let { Text("❤️ $it bpm", fontSize = 11.sp, color = Color(0xFFFF6B6B)) }
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                CompactButton(onClick = {
-                    if (exIdx < exercises.lastIndex) { exIdx++; setIdx = 0 } else finish()
-                }, colors = ButtonDefaults.secondaryButtonColors()) { Text("⏭", fontSize = 14.sp) }
-                Button(
-                    onClick = {
-                        setsDone++
-                        buzz(ctx, 80)
-                        val lastSet = setIdx >= ex.sets - 1
-                        if (lastSet && exIdx >= exercises.lastIndex) finish()
-                        else {
-                            if (lastSet) { exIdx++; setIdx = 0 } else setIdx++
-                            resting = true
-                        }
-                    },
-                    colors = ButtonDefaults.primaryButtonColors(backgroundColor = accent),
-                    modifier = Modifier.size(ButtonDefaults.LargeButtonSize)
-                ) { Text("✓", fontSize = 22.sp, fontWeight = FontWeight.Bold) }
-                CompactButton(onClick = { finish() }, colors = ButtonDefaults.secondaryButtonColors()) { Text("■", fontSize = 12.sp) }
+private fun WorkoutPage(p: WatchPayload, onLogged: (finishedWorkout: Boolean) -> Unit, onDay: (String) -> Unit) {
+    val day = p.day
+    val list = day?.let { p.plans[it] }.orEmpty()
+    if (day == null || list.isEmpty()) {
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("Rest day", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Chip(onClick = { onDay("A") }, label = { Text("Day A") })
+                Chip(onClick = { onDay("B") }, label = { Text("Day B") })
             }
-            Text("Done · Skip · Finish", fontSize = 9.sp, color = Color.Gray, modifier = Modifier.padding(top = 4.dp))
+        }
+        return
+    }
+
+    val firstOpen = list.indexOfFirst { ex -> ex.sets.any { !it.done } }
+    if (firstOpen == -1) {
+        val maxed = list.count { ex -> ex.sets.all { it.done && it.reps >= ex.high } }
+        Message(if (maxed > 0) "Workout done 💪\n$maxed × go harder" else "Workout done 💪")
+        return
+    }
+
+    // Auto-follows the next unfinished exercise; ‹ › lets you jump around.
+    var manual by remember(day) { mutableStateOf<Int?>(null) }
+    val exIndex = (manual ?: firstOpen).coerceIn(0, list.lastIndex)
+    val ex = list[exIndex]
+    val setIndex = ex.sets.indexOfFirst { !it.done }
+
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text("Day $day · ${exIndex + 1}/${list.size}", fontSize = 11.sp, color = Gray)
+        Text(ex.name, fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (setIndex == -1) {
+            val maxed = ex.sets.all { it.reps >= ex.high }
+            Text(if (maxed) "Go harder 🔥" else "All sets done ✓", fontSize = 16.sp, color = if (maxed) Orange else Blue, modifier = Modifier.padding(vertical = 14.dp))
+        } else {
+            Text("Set ${setIndex + 1} of ${ex.sets.size} · ${ex.target}", fontSize = 12.sp, color = Gray)
+            val step = if (ex.unit == "sec") 5 else 1
+            var reps by remember(ex.id, setIndex) { mutableIntStateOf(ex.sets[setIndex].reps) }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
+                Button(onClick = { reps = max(0, reps - step) }, Modifier.size(46.dp), colors = ButtonDefaults.secondaryButtonColors()) { Text("−", fontSize = 26.sp) }
+                Text("$reps", fontSize = 36.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.width(64.dp))
+                Button(onClick = { reps += step }, Modifier.size(46.dp), colors = ButtonDefaults.secondaryButtonColors()) { Text("+", fontSize = 26.sp) }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                CompactButton(onClick = { manual = (exIndex - 1).coerceAtLeast(0) }, colors = ButtonDefaults.secondaryButtonColors()) { Text("‹") }
+                Button(onClick = {
+                    val lastOpenSet = list.sumOf { e -> e.sets.count { !it.done } } == 1
+                    WatchStore.logSet(day, exIndex, setIndex, reps)
+                    if (setIndex == ex.sets.lastIndex) manual = null // move on to the next exercise
+                    onLogged(lastOpenSet)
+                }, Modifier.size(width = 72.dp, height = 40.dp), shape = CircleShape) { Text("✓ Log", fontSize = 14.sp) }
+                CompactButton(onClick = { manual = (exIndex + 1).coerceAtMost(list.lastIndex) }, colors = ButtonDefaults.secondaryButtonColors()) { Text("›") }
+            }
         }
     }
 }
 
-@Composable
-private fun CenterMessage(text: String, onOk: () -> Unit) {
-    Column(Modifier.fillMaxSize().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Text(text, textAlign = TextAlign.Center, fontSize = 13.sp)
-        Spacer(Modifier.height(8.dp))
-        CompactChip(onClick = onOk, label = { Text("OK") })
-    }
-}
-
-// ---------------- Timers ----------------
+// ---------------- Rest ----------------
 
 @Composable
-private fun CountdownScreen(seconds: Int, label: String, accent: Color, heartRate: Int? = null, onDone: () -> Unit, onCancel: () -> Unit) {
-    val ctx = LocalContext.current
-    var total by remember { mutableIntStateOf(seconds) }
-    var endAt by remember { mutableLongStateOf(SystemClock.elapsedRealtime() + seconds * 1000L) }
-    var paused by remember { mutableStateOf<Long?>(null) }
-    var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    val remaining = paused ?: (endAt - now).coerceAtLeast(0)
-
-    LaunchedEffect(endAt, paused) {
-        while (paused == null) {
-            now = SystemClock.elapsedRealtime()
-            val left = endAt - now
-            if (left <= 0) { buzzPattern(ctx); onDone(); break }
-            delay(100)
-        }
-    }
-
+private fun RestPage(remainingMs: Long, totalMs: Long, onStart: () -> Unit, onSkip: () -> Unit) {
+    val active = remainingMs > 0
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         CircularProgressIndicator(
-            progress = remaining / (total * 1000f), modifier = Modifier.fillMaxSize().padding(4.dp),
-            indicatorColor = accent, trackColor = Glass, strokeWidth = 8.dp
+            progress = if (active) remainingMs / totalMs.toFloat() else 0f,
+            modifier = Modifier.fillMaxSize().padding(4.dp),
+            strokeWidth = 8.dp,
+            indicatorColor = Blue,
+            trackColor = Dark
         )
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(label.uppercase(), fontSize = 12.sp, color = accent, fontWeight = FontWeight.Bold)
-            Text(fmtSec(((remaining + 999) / 1000).toInt()), fontSize = 36.sp, fontWeight = FontWeight.Light)
-            heartRate?.let { Text("❤️ $it", fontSize = 11.sp, color = Color(0xFFFF6B6B)) }
-            Spacer(Modifier.height(4.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                CompactChip(onClick = { endAt += 15_000; total += 15; paused = paused?.plus(15_000) }, label = { Text("+15") })
-                CompactChip(onClick = {
-                    val pz = paused
-                    if (pz == null) paused = (endAt - SystemClock.elapsedRealtime()).coerceAtLeast(0)
-                    else { endAt = SystemClock.elapsedRealtime() + pz; paused = null }
-                }, label = { Text(if (paused == null) "❚❚" else "▶") })
-                CompactChip(onClick = onCancel, label = { Text("Skip") })
-            }
-        }
-    }
-}
-
-@Composable
-private fun IntervalScreen(activity: MainActivity, work: Int, rest: Int, rounds: Int, accent: Color, onExit: () -> Unit) {
-    val ctx = LocalContext.current
-    var round by remember { mutableIntStateOf(1) }
-    var working by remember { mutableStateOf(true) }
-    var done by remember { mutableStateOf(false) }
-    var phaseEnd by remember { mutableLongStateOf(SystemClock.elapsedRealtime() + work * 1000L) }
-    var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    var paused by remember { mutableStateOf<Long?>(null) }
-    val hr = rememberHeartRate()
-
-    DisposableEffect(Unit) {
-        activity.keepScreenOn(true)
-        onDispose { activity.keepScreenOn(false) }
-    }
-
-    LaunchedEffect(phaseEnd, paused, done) {
-        while (!done && paused == null) {
-            now = SystemClock.elapsedRealtime()
-            if (now >= phaseEnd) {
-                if (working && rest > 0) { working = false; phaseEnd += rest * 1000L; buzz(ctx, 300) }
-                else if (round >= rounds) { done = true; buzzPattern(ctx) }
-                else { round++; working = true; phaseEnd += work * 1000L; buzz(ctx, 300) }
-                break
-            }
-            delay(100)
-        }
-    }
-
-    val phaseLen = (if (working) work else rest) * 1000f
-    val remaining = paused ?: (phaseEnd - now).coerceAtLeast(0)
-    val color = if (working) accent else Mint
-
-    if (done) { CenterMessage("Intervals done! 🔥\n$rounds rounds") { onExit() }; return }
-
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(progress = remaining / phaseLen, modifier = Modifier.fillMaxSize().padding(4.dp), indicatorColor = color, trackColor = Glass, strokeWidth = 8.dp)
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(if (working) "WORK" else "REST", color = color, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            Text(fmtSec(((remaining + 999) / 1000).toInt()), fontSize = 36.sp, fontWeight = FontWeight.Light)
-            Text("Round $round/$rounds" + (hr.value?.let { " · ❤️$it" } ?: ""), fontSize = 11.sp, color = Color.Gray)
-            Spacer(Modifier.height(4.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                CompactChip(onClick = {
-                    val pz = paused
-                    if (pz == null) paused = (phaseEnd - SystemClock.elapsedRealtime()).coerceAtLeast(0)
-                    else { phaseEnd = SystemClock.elapsedRealtime() + pz; paused = null }
-                }, label = { Text(if (paused == null) "❚❚" else "▶") })
-                CompactChip(onClick = onExit, label = { Text("End") })
-            }
-        }
-    }
-}
-
-@Composable
-private fun StopwatchScreen(accent: Color) {
-    var running by remember { mutableStateOf(false) }
-    var start by remember { mutableLongStateOf(0L) }
-    var accum by remember { mutableLongStateOf(0L) }
-    var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    LaunchedEffect(running) { while (running) { now = SystemClock.elapsedRealtime(); delay(50) } }
-    val elapsed = accum + if (running) now - start else 0
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(progress = (elapsed % 60_000) / 60_000f, modifier = Modifier.fillMaxSize().padding(4.dp), indicatorColor = accent, trackColor = Glass, strokeWidth = 6.dp)
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(fmtSec((elapsed / 1000).toInt()) + ".%d".format((elapsed % 1000) / 100), fontSize = 32.sp, fontWeight = FontWeight.Light)
+            Text("Rest", fontSize = 13.sp, color = Gray)
+            Text(fmt(if (active) remainingMs else totalMs), fontSize = 44.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CompactChip(onClick = { running = false; accum = 0 }, label = { Text("Reset") })
-                CompactChip(onClick = {
-                    if (running) { accum += SystemClock.elapsedRealtime() - start; running = false }
-                    else { start = SystemClock.elapsedRealtime(); now = start; running = true }
-                }, label = { Text(if (running) "Stop" else "Start") }, colors = ChipDefaults.primaryChipColors(backgroundColor = accent))
-            }
+            if (active) Chip(onClick = onSkip, label = { Text("Skip") }, colors = ChipDefaults.secondaryChipColors())
+            else Chip(onClick = onStart, label = { Text("Start") })
         }
     }
 }
 
+// ---------------- Meals ----------------
+
 @Composable
-private fun HeartRateScreen(accent: Color) {
-    val hr = rememberHeartRate()
-    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Box(Modifier.size(70.dp).clip(CircleShape).background(Color(0x33FF453A)), contentAlignment = Alignment.Center) { Text("❤️", fontSize = 30.sp) }
-        Spacer(Modifier.height(8.dp))
-        Text(hr.value?.toString() ?: "--", fontSize = 40.sp, fontWeight = FontWeight.Light)
-        Text(if (hr.value == null) "Hold still… (allow sensor access)" else "bpm", fontSize = 12.sp, color = Color.Gray, textAlign = TextAlign.Center)
-        Text("Keep the watch snug on your wrist", fontSize = 10.sp, color = accent, modifier = Modifier.padding(top = 4.dp))
+private fun MealPage(p: WatchPayload, onCheck: (String) -> Unit) {
+    val next = p.items.firstOrNull { !it.done }
+    val done = p.items.count { it.done }
+    if (next == null) {
+        Message("All meals done ✅\n${p.items.size}/${p.items.size}")
+        return
+    }
+    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("Next up · $done/${p.items.size} done", fontSize = 11.sp, color = Gray)
+        Text(next.name, fontSize = 18.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(next.detail, fontSize = 12.sp, color = Gray)
+        Spacer(Modifier.height(10.dp))
+        Button(onClick = { onCheck(next.id) }, Modifier.size(64.dp)) { Text("✓", fontSize = 28.sp) }
     }
 }
 
-// ---------------- Sensors & haptics ----------------
-
-private val hrPermission = if (Build.VERSION.SDK_INT >= 36) "android.permission.health.READ_HEART_RATE" else Manifest.permission.BODY_SENSORS
+// ---------------- bits ----------------
 
 @Composable
-private fun rememberHeartRate(): State<Int?> {
-    val ctx = LocalContext.current
-    val hr = remember { mutableStateOf<Int?>(null) }
-    var granted by remember { mutableStateOf(ContextCompat.checkSelfPermission(ctx, hrPermission) == PackageManager.PERMISSION_GRANTED) }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
-    LaunchedEffect(Unit) { if (!granted) runCatching { launcher.launch(hrPermission) } }
-    DisposableEffect(granted) {
-        val sm = ctx.getSystemService(SensorManager::class.java)
-        val sensor = sm?.getDefaultSensor(Sensor.TYPE_HEART_RATE)
-        val listener = object : SensorEventListener {
-            override fun onSensorChanged(e: SensorEvent) { val v = e.values.firstOrNull()?.roundToInt() ?: 0; if (v > 0) hr.value = v }
-            override fun onAccuracyChanged(s: Sensor?, a: Int) {}
+private fun Message(text: String) {
+    Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
+        Text(text, textAlign = TextAlign.Center, fontSize = 16.sp)
+    }
+}
+
+@Composable
+private fun Dots(pager: PagerState, modifier: Modifier) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        repeat(pager.pageCount) { i ->
+            Box(Modifier.size(5.dp).background(if (i == pager.currentPage) Color.White else Color.DarkGray, CircleShape))
         }
-        if (granted && sensor != null) sm.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_NORMAL)
-        onDispose { sm?.unregisterListener(listener) }
     }
-    return hr
 }
 
-private fun vibrator(ctx: Context): Vibrator? =
-    if (Build.VERSION.SDK_INT >= 31) ctx.getSystemService(VibratorManager::class.java)?.defaultVibrator
+private fun fmt(ms: Long): String {
+    val s = (ms + 999) / 1000
+    return "%d:%02d".format(s / 60, s % 60)
+}
+
+private fun buzz(ctx: Context) = runCatching {
+    val v = if (Build.VERSION.SDK_INT >= 31) ctx.getSystemService(VibratorManager::class.java)?.defaultVibrator
     else @Suppress("DEPRECATION") ctx.getSystemService(Vibrator::class.java)
-
-private fun buzz(ctx: Context, ms: Long) {
-    runCatching { vibrator(ctx)?.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE)) }
+    v?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 500, 200, 500, 200, 700), -1))
 }
-
-private fun buzzPattern(ctx: Context) {
-    runCatching { vibrator(ctx)?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 350, 150, 350, 150, 500), -1)) }
-}
-
-private fun fmtSec(s: Int): String = "%d:%02d".format(s / 60, s % 60)

@@ -2,30 +2,41 @@ package com.gainforge.app.data
 
 import kotlinx.serialization.Serializable
 
-// Keep these field names identical to the copies in the :wear module.
+// Keep these identical to com.gainforge.wear.WatchData in the :wear module.
 
 @Serializable
-data class WatchExercise(val name: String, val sets: Int, val reps: String, val restSec: Int)
+data class WSet(val reps: Int, val lb: Double, val done: Boolean)
 
 @Serializable
-data class WatchPayload(
+data class WExercise(
+    val id: String,
     val name: String,
-    val emoji: String,
-    val accent: Long,
-    val kcalTarget: Int,
-    val kcalEaten: Int,
-    val proteinTarget: Int,
-    val proteinEaten: Int,
-    val waterTargetMl: Int,
-    val waterMl: Int,
-    val currentKg: Double,
-    val targetKg: Double,
-    val imperial: Boolean,
-    val workoutTitle: String,
-    val workoutFocus: String,
-    val exercises: List<WatchExercise>,
-    val doneToday: Boolean
+    val target: String,
+    val high: Int,
+    val unit: String,
+    val sets: List<WSet>
 )
 
 @Serializable
-data class WatchWorkoutDone(val title: String, val durationSec: Long, val sets: Int)
+data class WItem(val id: String, val name: String, val detail: String, val done: Boolean)
+
+@Serializable
+data class WatchPayload(
+    val date: String,
+    /** "A", "B" or null = rest day */
+    val day: String?,
+    /** "A" and "B" → that day's exercises with today's sets */
+    val plans: Map<String, List<WExercise>>,
+    val items: List<WItem>,
+    val restSec: Int
+)
+
+// Watch → phone
+@Serializable
+data class WSetMsg(val date: String, val day: String?, val exId: String, val index: Int, val reps: Int, val lb: Double, val done: Boolean)
+
+@Serializable
+data class WCheckMsg(val date: String, val id: String, val done: Boolean)
+
+@Serializable
+data class WDayMsg(val date: String, val day: String?)

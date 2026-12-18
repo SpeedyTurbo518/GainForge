@@ -21,7 +21,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Receives water / workout logs sent from the Galaxy Watch over Bluetooth -->
+        <!-- Receives set logs and meal checks from the watch over Bluetooth -->
         <service
             android:name=".wear.PhoneListenerService"
             android:exported="true">
